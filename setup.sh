@@ -1,6 +1,26 @@
 #!/bin/bash
 
-# This scirpt will setup all files for a new day
+# This script will setup all files for a new day
+# Usage: ./setup.sh <year> <day>
+# Session key: AoD_SESSION_KEY from the environment, otherwise from .env (gitignored).
+
+# Run from the project root regardless of where the script is called from
+cd "$(dirname "$0")" || exit 1
+
+# Read AoD_SESSION_KEY from .env without executing the file
+if [ -z "$AoD_SESSION_KEY" ] && [ -f .env ]; then
+  while IFS='=' read -r key value || [ -n "$key" ]; do
+    key="${key#export }"
+    key="${key//[[:space:]]/}"
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    value="${value%$'\r'}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    value="${value#\"}"; value="${value%\"}"
+    value="${value#\'}"; value="${value%\'}"
+    [ "$key" = "AoD_SESSION_KEY" ] && AoD_SESSION_KEY="$value"
+  done < .env
+fi
 
 SESSION_KEY=$AoD_SESSION_KEY
 
@@ -9,7 +29,7 @@ DAY=$2
 
 if [ -z "$SESSION_KEY" ];
 then
-    echo "Provide <AoD_SESSION_KEY>"
+    echo "Set AoD_SESSION_KEY in .env (see .env.example) or export it in your shell"
     exit 1
 fi
 
@@ -27,11 +47,15 @@ fi
 
 echo "Downloading day $DAY for year $YEAR..."
 
-TEXT_DATA=$(curl "https://adventofcode.com/$YEAR/day/$DAY/input" --compressed -s \
+if ! TEXT_DATA=$(curl "https://adventofcode.com/$YEAR/day/$DAY/input" --compressed -sf \
   -H "cookie: session=$SESSION_KEY;"
-)
+); then
+    echo "Download failed: the session key may have expired, or day $DAY of $YEAR isn't unlocked yet." >&2
+    exit 1
+fi
 
 echo "Creating files..."
+mkdir -p "src/$YEAR"
 
 # Add leading zero for days 1 - 9
 printf -v DAY_FORMATTED "%02d" $DAY
