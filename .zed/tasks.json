@@ -1,0 +1,11 @@
+[
+  {
+    // Shows on the gutter play button next to main() (tag from the Kotlin extension).
+    "label": "run $ZED_STEM",
+    "command": "sh .zed/run-file.sh \"$ZED_FILE\"",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "tags": ["kotlin-main"],
+    "save": "all",
+    "allow_concurrent_runs": true
+  }
+]

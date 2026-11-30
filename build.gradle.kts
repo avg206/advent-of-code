@@ -1,5 +1,5 @@
 plugins {
-  kotlin("jvm") version "2.2.20"
+  kotlin("jvm") version "2.4.21"
 }
 
 repositories {
@@ -7,8 +7,8 @@ repositories {
 }
 
 dependencies {
-  implementation("io.strikt:strikt-core:0.34.0")
-  implementation("tools.aqua:z3-turnkey:4.14.1")
+  implementation("io.strikt:strikt-core:0.35.1")
+  implementation("tools.aqua:z3-turnkey:5.3.3")
 }
 
 sourceSets {
@@ -19,6 +19,16 @@ sourceSets {
 
 tasks {
   wrapper {
-    gradleVersion = "9.0.0"
+    gradleVersion = "9.7.1"
+  }
+
+  // Runs the top-level main() of any file: ./gradlew runFile -PmainClass=_2025_01Kt
+  register<JavaExec>("runFile") {
+    group = "application"
+    description = "Runs main() of the class given by -PmainClass"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = providers.gradleProperty("mainClass")
+    workingDir = rootDir
+    standardInput = System.`in`
   }
 }
