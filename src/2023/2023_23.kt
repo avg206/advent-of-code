@@ -117,9 +117,9 @@ fun main() {
           else -> {
             current.neighbours()
               .filter { it.within2DArrayString(input) }
-              .filter { input[it] != '#' && map[it].isEmpty() }
+              .filter { input[it] != '#' && map[it]!!.isEmpty() }
               .forEach { target ->
-                map[target] = map[current] + current
+                map[target] = map[current]!! + current
                 queue.add(target)
               }
           }
@@ -131,8 +131,8 @@ fun main() {
 
         val to = crosses[j]
 
-        if (map[to].isNotEmpty()) {
-          distance[i][j] = map[to].size
+        if (map[to]!!.isNotEmpty()) {
+          distance[i][j] = map[to]!!.size
         }
       }
     }

@@ -1,10 +1,10 @@
 import kotlin.math.max
 
-enum class Dir {
+private enum class Dir {
   TOP, BOTTOM, LEFT, RIGHT
 }
 
-data class Point(val x: Int, val y: Int) {
+private data class Point(val x: Int, val y: Int) {
   operator fun plus(newPoint: Point): Point {
     return Point(x + newPoint.x, y + newPoint.y)
   }
