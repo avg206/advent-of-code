@@ -1,5 +1,6 @@
 package helpers.point
 
+import kotlin.collections.getOrNull
 import kotlin.math.abs
 
 data class Point(val x: Int, val y: Int) {
@@ -40,9 +41,9 @@ data class LongPoint(val x: Long, val y: Long) {
 }
 
 
-operator fun <E> List<List<E>>.get(point: Point) = this[point.x][point.y]
+operator fun <E> List<List<E>>.get(point: Point) = this.getOrNull(point.x)?.getOrNull(point.y)
 
-operator fun List<String>.get(point: Point) = this[point.x][point.y]
+operator fun List<String>.get(point: Point) = this.getOrNull(point.x)?.getOrNull(point.y)
 
 operator fun <E> List<MutableList<E>>.set(point: Point, value: E) {
   this[point.x][point.y] = value
