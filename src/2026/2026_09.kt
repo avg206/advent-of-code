@@ -1,54 +1,189 @@
 import helpers.point.Point
+import helpers.point.get
+import helpers.point.set
 
-fun main() {
-  val traces = mapOf(
-    // t / r / b / l
-    "|" to "1010",
-    "-" to "0101",
-    "F" to "0110",
-    "7" to "0011",
-    "L" to "1100",
-    "J" to "1001",
-  )
+private data class BoardWire(
+  val code: String,
+  val top: Int,
+  val right: Int,
+  val bottom: Int,
+  val left: Int,
+  val cost: Int
+) {
 
-  fun possibleOptions(board: List<List<String>>, x: Int, y: Int): List<Map.Entry<String, String>> {
-    val topConnection = when (board.getOrNull(x - 1)?.getOrNull(y)) {
-      "F", "7", "|" -> 1
-      "." -> "2"
-      else -> 0
-    }
+  fun pattern(): String {
+    return listOf(top, right, bottom, left).joinToString("")
+  }
 
-    val bottomConnection = when (board.getOrNull(x + 1)?.getOrNull(y)) {
-      "J", "L", "|" -> 1
-      "." -> "2"
-      else -> 0
-    }
+  fun neighbours(point: Point): List<Point> {
+    return listOfNotNull(
+      if (top == 1) Point(-1, 0) else null,
+      if (bottom == 1) Point(1, 0) else null,
+      if (left == 1) Point(0, -1) else null,
+      if (right == 1) Point(0, 1) else null,
+    ).map { it + point }
+  }
 
-    val leftConnection = when (board.getOrNull(x)?.getOrNull(y - 1)) {
-      "-", "L", "F" -> 1
-      "." -> "2"
-      else -> 0
-    }
+  override fun toString(): String {
+    return code
+  }
+}
 
-    val rightConnection = when (board.getOrNull(x)?.getOrNull(y + 1)) {
-      "7", "-", "J" -> 1
-      "." -> "2"
-      else -> 0
-    }
+private val BARRIER = BoardWire("#", 0, 0, 0, 0, 0)
+private val EMPTY = BoardWire(".", 2, 2, 2, 2, 0)
 
-    val code = listOf(topConnection, rightConnection, bottomConnection, leftConnection).joinToString("")
+private class BoardState(initial: List<List<BoardWire>>) {
+  var emptyCellsCounter: Int = 0
+  var board = mutableMapOf<Point, Int>()
+  val temporary = mutableSetOf<Int>()
 
-    return traces.entries.filter { pattern ->
-      (0..3).all {
-        when (code[it]) {
-          '2' -> true
-          else -> pattern.value[it] == code[it]
+  private var maxGroup = 0
+
+  init {
+    initial.indices.forEach { x ->
+      initial[x].indices.forEach { y ->
+        val point = Point(x, y)
+
+        if (initial[point] == EMPTY) emptyCellsCounter += 1
+        if (initial[point] == EMPTY || initial[point] == BARRIER || point in board) return@forEach
+
+        maxGroup += 1
+
+        val queue = ArrayDeque(listOf(point))
+
+        while (queue.isNotEmpty()) {
+          val current = queue.removeFirst()
+
+          if (current in board || initial[current] == null) continue
+          board[current] = maxGroup
+
+          queue.addAll(
+            initial[current]!!.neighbours(current)
+              .filter { initial[it] != EMPTY && initial[it] != BARRIER && it !in board }
+          )
         }
       }
     }
   }
 
-  fun naiveSolve(initialBoard: List<List<String>>): List<List<String>> {
+  fun place(point: Point, wire: BoardWire) {
+    val groups = wire.neighbours(point).mapNotNull { board[it] }.toSet()
+
+    when (groups.size) {
+      0 -> {
+        maxGroup += 1
+        board[point] = maxGroup
+      }
+
+      1 -> board[point] = groups.first()
+
+      else -> {
+        board.keys.forEach { key ->
+          if (board[key] in groups) board[key] = groups.first()
+        }
+
+        board[point] = groups.first()
+      }
+    }
+
+    emptyCellsCounter -= 1
+  }
+
+  fun placeTest(point: Point, wire: BoardWire) {
+    val groups = wire.neighbours(point).mapNotNull { board[it] }
+
+    when (groups.size) {
+      0 -> {
+        maxGroup += 1
+        board[point] = maxGroup
+      }
+
+      1 -> board[point] = groups.first()
+
+      else -> {
+        board[point] = groups.first()
+        temporary += groups.last()
+        temporary += groups.first()
+      }
+    }
+
+    emptyCellsCounter -= 1
+  }
+
+  fun reset(point: Point) {
+    board.remove(point)
+    temporary.clear()
+    emptyCellsCounter += 1
+  }
+}
+
+fun main() {
+  val traces = mapOf(
+    '|' to BoardWire("|", 1, 0, 1, 0, 2),
+    '-' to BoardWire("-", 0, 1, 0, 1, 3),
+    'F' to BoardWire("F", 0, 1, 1, 0, 5),
+    '7' to BoardWire("7", 0, 0, 1, 1, 7),
+    'L' to BoardWire("L", 1, 1, 0, 0, 11),
+    'J' to BoardWire("J", 1, 0, 0, 1, 13),
+  )
+
+  fun possibleOptions(
+    board: List<List<BoardWire>>,
+    boardState: BoardState,
+    point: Point,
+    looping: Boolean
+  ): List<BoardWire> {
+    val localBoard = board.map { it.toMutableList() }.toMutableList()
+
+    val topConnection = (board[point + Point(-1, 0)] ?: BARRIER).bottom
+    val bottomConnection = (board[point + Point(+1, 0)] ?: BARRIER).top
+    val leftConnection = (board[point + Point(0, -1)] ?: BARRIER).right
+    val rightConnection = (board[point + Point(0, 1)] ?: BARRIER).left
+
+    val code = listOf(topConnection, rightConnection, bottomConnection, leftConnection).joinToString("")
+
+    var candidates = traces.values.filter { trace ->
+      (0..3).all {
+        when (code[it]) {
+          '2' -> true
+          else -> trace.pattern()[it] == code[it]
+        }
+      }
+    }
+
+    // Check if they connect the same components
+    if (boardState.emptyCellsCounter > 1) {
+      candidates = candidates.filter { candidate ->
+        val groups = candidate.neighbours(point).mapNotNull { boardState.board[it] }
+
+        if (groups.size == 2) {
+          val (a, b) = groups
+          val sameGroup = a == b || (a in boardState.temporary && b in boardState.temporary)
+          !sameGroup
+        } else
+          true
+      }
+    }
+
+    // Check if they leave anything for the non placed neighbors
+    if (looping) {
+      candidates = candidates.filter { candidate ->
+        localBoard[point] = candidate
+        boardState.placeTest(point, candidate)
+
+        val result = point.neighbours().filter { localBoard[it] == EMPTY }
+          .all { possibleOptions(localBoard, boardState, it, false).isNotEmpty() }
+
+        boardState.reset(point)
+        localBoard[point] = EMPTY
+        result
+      }
+    }
+
+    return candidates
+  }
+
+  fun naiveSolve(initialBoard: List<List<BoardWire>>, boardState: BoardState, looping: Boolean): List<List<BoardWire>> {
     val board = initialBoard.map { it.toMutableList() }.toMutableList()
 
     while (true) {
@@ -56,24 +191,19 @@ fun main() {
 
       for (x in board.indices) {
         for (y in board.first().indices) {
-          if (board[x][y] != ".") continue
+          val point = Point(x, y)
 
-          val matching = possibleOptions(board, x, y)
+          if (board[point] != EMPTY) continue
 
-//          println("$x, $y")
-//          matching.println()
+          val matching = possibleOptions(board, boardState, point, looping)
 
           if (matching.size == 1) {
-            board[x][y] = matching.first().key
+            board[point] = matching.first()
+            boardState.place(point, matching.first())
             changed = true
           }
-
-
         }
       }
-
-//      board.joinToString("\r\n") { it.joinToString(" ") }.println()
-//      println("---")
 
       if (!changed) break
     }
@@ -81,190 +211,55 @@ fun main() {
     return board
   }
 
-  fun boardPrintingTime(board: List<List<String>>): Long {
+  fun boardPrintingTime(board: List<List<BoardWire>>): Long {
     return board.indices.sumOf { x ->
       board.first().indices.sumOf { y ->
-        if (board[x][y] !in traces.keys) return@sumOf 0L
-
-        val base = when (board[x][y]) {
-          "|" -> 2
-          "-" -> 3
-          "F" -> 5
-          "7" -> 7
-          "L" -> 11
-          "J" -> 13
-          else -> 0
-        }.toLong()
-
         val timeFactor = (1L + x + (1000L * y))
 
-        return@sumOf base * timeFactor
+        return@sumOf board[x][y].cost * timeFactor
       }
     }
   }
 
-  fun part1(input: List<String>): Long {
-    val initialBoard = input.map { it.toList().map { it.toString() }.toMutableList() }.toMutableList()
-
-    val boardAfterNaiveSolve = naiveSolve(initialBoard)
-
-//    boardAfterNaiveSolve.joinToString("\r\n") { it.joinToString(" ") }.println()
-//    println("---")
-
-    val printingTime = boardPrintingTime(boardAfterNaiveSolve)
-
-//    printingTime.println()
-
-    return printingTime
-  }
-
-  fun recursiveSolving(initialBoard: List<List<String>>): List<List<String>> {
-    val board = initialBoard.map { it.toMutableList() }.toMutableList()
-
-    val seen = mutableSetOf<Point>()
-    val components = mutableListOf<Set<Point>>()
 
 
+  fun solve(input: List<String>, looping: Boolean = false): Long {
+    val initialBoard = input.map { row ->
+      row.toList().map { cell ->
+        when (cell) {
+          in traces.keys -> traces.getValue(cell)
+          '#' -> BARRIER
+          '.' -> EMPTY
 
-    for (x in board.indices) {
-      for (y in board.first().indices) {
-        val start = Point(x, y)
-        if (board[x][y] != "." || start in seen) continue
-
-        val component = mutableSetOf<Point>()
-        val queue = mutableListOf<Point>(start)
-
-        while (queue.isNotEmpty()) {
-          val current = queue.removeFirst()
-
-          if (current in component) continue
-          component += current
-
-          queue.addAll(current.neighbours().filter { board.getOrNull(it.x)?.getOrNull(it.y) == "." })
-        }
-
-        seen += component
-        components += component
-      }
-    }
-
-
-
-    for (component in components) {
-      val results = mutableMapOf<Point, String>()
-
-      fun dfs(current: Point): Boolean {
-        if (board.getOrNull(current.x)?.getOrNull(current.y) != ".") return true
-
-        val matching = possibleOptions(board, current.x, current.y)
-
-//        println("$current - $matching")
-
-        when (matching.size) {
-          0 -> return false
-
-          1 -> {
-            board[current.x][current.y] = matching.first().key
-            val result = current.neighbours().filter { it in component }.all { dfs(it) }
-            board[current.x][current.y] = "."
-
-            if (result) {
-              results[current] = matching.first().key
-            }
-
-            return result
-          }
-
-          else -> {
-            for ((key) in matching) {
-              board[current.x][current.y] = key
-              val result = current.neighbours().filter { it in component }.all { dfs(it) }
-              board[current.x][current.y] = "."
-
-              if (result) {
-                results[current] = matching.first().key
-                return true
-              }
-            }
-
-            return false
-          }
+          else -> throw Exception("")
         }
       }
-
-      dfs(component.first()).println()
-
-      for ((point, value) in results) {
-        board[point.x][point.y] = value
-      }
     }
 
+    val boardState = BoardState(initialBoard)
+    val solvedBoard = naiveSolve(initialBoard, boardState, looping)
 
-
-    board.joinToString("\r\n") { it.joinToString(" ") }.println()
-    println("---")
-
-//    while (true) {
-//      var found = false
-//
-//      for (x in board.indices) {
-//        for (y in board.first().indices) {
-//          if (board[x][y] != ".") continue
-//
-////          found = true
-//
-//          val matching = possibleOptions(board, x, y)
-//
-//          println("$x, $y")
-//          matching.println()
-//
-//        }
-//      }
-//
-//
-//      if (!found) break
-//    }
-
-
-    return board
+    return boardPrintingTime(solvedBoard)
   }
 
-
-  fun part2(input: List<String>): Long {
-    val initialBoard = input.map { it.toList().map { it.toString() }.toMutableList() }.toMutableList()
-
-    val boardAfterNaiveSolve = naiveSolve(initialBoard)
-
-    boardAfterNaiveSolve.joinToString("\r\n") { it.joinToString(" ") }.println()
-    println("---")
-
-    val finishedBoard = recursiveSolving(boardAfterNaiveSolve)
-
-    val printingTime = boardPrintingTime(boardAfterNaiveSolve)
-
-
-//    printingTime.println()
-
-    return printingTime
-  }
 
   // test if implementation meets criteria from the description, like:
   val testInput = readInput("2026/2026_09_test")
   val testInput2 = readInput("2026/2026_09_test_2")
   val testInput3 = readInput("2026/2026_09_test_3")
-//  check(part1(testInput) == 290_521L)
-//  check(part1(testInput3) == 50_104L)
-//  check(part1(testInput2) == 1_853_455L)
 
-  check(part2(testInput) == 662_985L)
-//  check(part2(testInput2) == 2_663_193L)
+  check(solve(testInput) == 290_521L)
+  check(solve(testInput3) == 50_104L)
+  check(solve(testInput2) == 1_853_455L)
+
+  check(solve(testInput, true) == 662_985L)
+  check(solve(testInput2, true) == 2_663_193L)
 
   println("=======================")
 
-  // 8036620203
-
   val input = readInput("2026/2026_09")
-  check(part1(input) == 8_036_620_203L)
-  part1(input).println()
-  part2(input).println()
+  check(solve(input) == 8_036_620_203L)
+  check(solve(input, true) == 8_779_430_887L)
+  solve(input).println()
+  solve(input, true).println()
 }
